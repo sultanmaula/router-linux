@@ -1,0 +1,6 @@
+# Tambahan aturan nftables buatanmu sendiri.
+# File ini TIDAK ditimpa oleh apply.sh. Jalankan sudo ./apply.sh setelah mengedit.
+#
+# Contoh: blokir satu perangkat rumah dari internet
+# ("insert" = taruh di urutan paling atas, sebelum aturan izin)
+# insert rule inet router forward ip saddr 192.168.10.50 drop

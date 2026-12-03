@@ -1,0 +1,15 @@
+# Sensitif — berisi password WiFi & info jaringan pribadi
+router.conf
+
+# Data runtime — berisi MAC address perangkat rumah
+data/dnsmasq.leases
+data/dnsmasq.pid
+data/failover.state
+
+# Log
+logs/*.log
+
+# Generated — dibuat ulang oleh apply.sh, tidak perlu di-track
+generated/*.conf
+generated/*.nft
+generated/systemd/
