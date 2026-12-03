@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  failover.sh — pantau IndiHome (WAN1), pindah ke MiFi (WAN2) kalau putus
-#  Dijalankan terus-menerus oleh service router-failover.
+#  failover.sh — monitor IndiHome (WAN1), switch to MiFi (WAN2) on failure
+#  Runs continuously as the router-failover service.
 #
-#  Cara kerja:
-#   - Tiap CHECK_INTERVAL detik, ping CHECK_TARGETS lewat WAN1 saja.
-#   - Gagal FAIL_THRESHOLD kali berturut-turut -> pasang default route
-#     lewat MiFi dengan metric 50 (lebih prioritas dari IndiHome).
-#   - Sukses RECOVER_THRESHOLD kali berturut-turut -> route metric 50
-#     dihapus, trafik kembali lewat IndiHome.
+#  How it works:
+#   - Every CHECK_INTERVAL seconds, ping CHECK_TARGETS via WAN1 only.
+#   - FAIL_THRESHOLD consecutive failures -> add a default route via
+#     MiFi with metric 50 (higher priority than IndiHome).
+#   - RECOVER_THRESHOLD consecutive successes -> remove metric-50 route,
+#     traffic returns to IndiHome.
 # =====================================================================
 set -u
 
@@ -28,7 +28,7 @@ log() {
   echo "$msg" >> "$LOG_FILE"
 }
 
-# Internet lewat interface tertentu bisa dipakai?
+# Is internet reachable via a specific interface?
 wan_ok() {
   local ifc=$1 t
   ip link show "$ifc" &>/dev/null || return 1
@@ -47,7 +47,7 @@ override_active() {
 }
 
 flush_conntrack() {
-  # Putus koneksi lama supaya langsung tersambung ulang lewat jalur baru
+  # Flush old connections so they reconnect immediately via the new path
   if command -v conntrack &>/dev/null; then conntrack -F &>/dev/null || true; fi
 }
 
@@ -55,11 +55,11 @@ use_wan2() {
   local gw
   gw=$(wan2_gateway)
   if [[ -z $gw ]]; then
-    log "MiFi ($WAN2_IF) belum punya gateway, batal pindah"
+    log "MiFi ($WAN2_IF) has no gateway, aborting switch"
     return 1
   fi
   ip -4 route replace default via "$gw" dev "$WAN2_IF" metric "$OVERRIDE_METRIC"
-  # Matikan IPv6 sementara supaya aplikasi langsung pakai IPv4 lewat MiFi
+  # Disable IPv6 temporarily so apps use IPv4 via MiFi right away
   ip -6 route replace unreachable default metric "$OVERRIDE_METRIC" 2>/dev/null || true
   flush_conntrack
   echo "wan2" > "$STATE_FILE"
@@ -72,12 +72,12 @@ use_wan1() {
   echo "wan1" > "$STATE_FILE"
 }
 
-# ---- mulai: selalu dari IndiHome ----
+# ---- start: always begin on IndiHome ----
 use_wan1
 state="wan1"
 fails=0
 oks=0
-log "Failover mulai. WAN1=$WAN1_IF (IndiHome), WAN2=$WAN2_IF (MiFi)"
+log "Failover started. WAN1=$WAN1_IF (IndiHome), WAN2=$WAN2_IF (MiFi)"
 
 while true; do
   if wan_ok "$WAN1_IF"; then
@@ -90,20 +90,20 @@ while true; do
     if wan_ok "$WAN2_IF"; then
       if use_wan2; then
         state="wan2"
-        log "IndiHome PUTUS -> pindah ke MiFi"
+        log "IndiHome DOWN -> switching to MiFi"
       fi
     elif ((fails == FAIL_THRESHOLD)); then
-      log "IndiHome PUTUS, MiFi juga tidak ada internet"
+      log "IndiHome DOWN, MiFi also has no internet"
     fi
 
   elif [[ $state == wan2 ]]; then
     if ((oks >= RECOVER_THRESHOLD)); then
       use_wan1
       state="wan1"
-      log "IndiHome NORMAL lagi -> kembali dari MiFi"
+      log "IndiHome BACK -> returning from MiFi"
     elif ! override_active && wan_ok "$WAN2_IF"; then
-      # Route hilang (mis. MiFi dicabut lalu dicolok lagi) -> pasang ulang
-      use_wan2 && log "Route MiFi dipasang ulang"
+      # Route lost (e.g. MiFi unplugged and re-plugged) -> restore it
+      use_wan2 && log "MiFi route restored"
     fi
   fi
 

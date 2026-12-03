@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  firewall.sh — muat / lepas aturan NAT & firewall router
-#  Dipanggil oleh service router-firewall.  Pemakaian: firewall.sh start|stop
+#  firewall.sh — load / unload NAT & firewall rules
+#  Called by the router-firewall service.  Usage: firewall.sh start|stop
 # =====================================================================
 set -euo pipefail
 
@@ -9,9 +9,9 @@ ROUTER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../router.conf
 source "$ROUTER_DIR/router.conf"
 
-# Docker mengatur FORWARD (iptables) ke DROP. Tanpa izin di DOCKER-USER,
-# trafik dari perangkat rumah ikut terblokir. Fungsi ini hanya jalan
-# kalau Docker memang terpasang.
+# Docker sets the FORWARD chain (iptables) to DROP. Without rules in
+# DOCKER-USER, traffic from home devices is blocked too. This function
+# only runs if Docker is actually installed.
 docker_rules() {
   command -v iptables >/dev/null || return 0
   iptables -n -L DOCKER-USER >/dev/null 2>&1 || return 0
@@ -30,15 +30,15 @@ case "${1:-start}" in
   start)
     nft -f "$ROUTER_DIR/generated/nftables.nft"
     docker_rules add
-    echo "Firewall & NAT router aktif"
+    echo "Router firewall & NAT active"
     ;;
   stop)
     nft delete table inet router 2>/dev/null || true
     docker_rules del
-    echo "Firewall & NAT router dilepas"
+    echo "Router firewall & NAT removed"
     ;;
   *)
-    echo "Pemakaian: $0 start|stop" >&2
+    echo "Usage: $0 start|stop" >&2
     exit 1
     ;;
 esac

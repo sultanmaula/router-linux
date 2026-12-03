@@ -1,56 +1,56 @@
 # =====================================================================
-#  router.conf — pengaturan utama router rumah
-#  Salin file ini ke router.conf lalu sesuaikan nilainya:
+#  router.conf — main router configuration
+#  Copy this file to router.conf and fill in your values:
 #    cp router.conf.example router.conf
-#  Setelah mengedit, jalankan:   sudo ./apply.sh
+#  After editing, run:   sudo ./apply.sh
 # =====================================================================
 
-# ---------- Nama interface (cek dengan:  ip -br link) ----------
-# WAN1 = port LAN bawaan laptop, kabel dari ONT IndiHome
+# ---------- Interface names (check with:  ip -br link) ----------
+# WAN1 = laptop's built-in LAN port, cable from ISP modem (IndiHome ONT)
 WAN1_IF="enp4s0"
-# WAN2 = MiFi Huawei E5577 yang dicolok USB (biasanya bernama enx........)
+# WAN2 = Huawei E5577 MiFi connected via USB (usually named enx........)
 WAN2_IF="enx000000000000"
-# LAN  = USB-to-LAN adapter yang disambung ke router bekas / Access Point
-#        Kosongkan ("") kalau belum punya: perangkat rumah lewat hotspot laptop saja
+# LAN  = USB-to-LAN adapter connected to an old router / Access Point
+#        Leave empty ("") if you don't have one yet — devices use the laptop hotspot
 LAN_IF=""
 
-# ---------- Jaringan rumah (LAN) ----------
-# Tiga angka depan IP rumah. Server akan memakai .1  (contoh: 192.168.10.1)
-# Jangan sama dengan jaringan ONT (umumnya 192.168.1.x) atau MiFi (192.168.8.x)
+# ---------- Home network (LAN) ----------
+# First three octets of the home IP range. Server will use .1  (e.g. 192.168.10.1)
+# Must not overlap with the modem network (usually 192.168.1.x) or MiFi (192.168.8.x)
 LAN_NET="192.168.10"
 LAN_BRIDGE="br-lan"
-DHCP_START="100"          # perangkat rumah dapat IP .100 sampai .200
+DHCP_START="100"          # home devices get IPs from .100 to .200
 DHCP_END="200"
 DHCP_LEASE="12h"
-LAN_DOMAIN="lan"          # perangkat bisa dipanggil: macbook.lan, server.lan
-SERVER_NAME="server"      # nama server di jaringan rumah -> server.lan
+LAN_DOMAIN="lan"          # devices can be reached as: macbook.lan, server.lan
+SERVER_NAME="server"      # server hostname on the home network -> server.lan
 DNS_UPSTREAM="127.0.0.1#5335"
 
-# IP tetap untuk perangkat tertentu (opsional). Format: "MAC,IP,nama"
-# Cari MAC perangkat di:  ./status.sh  (bagian "Klien DHCP")
+# Static IP assignments for specific devices (optional). Format: "MAC,IP,name"
+# Find device MACs with:  ./status.sh  (under "DHCP clients")
 STATIC_LEASES=(
   # "aa:bb:cc:dd:ee:ff,192.168.10.10,macbook"
   # "11:22:33:44:55:66,192.168.10.20,cctv-v380"
 )
 
 # ---------- Failover IndiHome -> MiFi ----------
-WAN1_METRIC="100"          # angka kecil = prioritas (IndiHome)
-WAN2_METRIC="200"          # cadangan (MiFi)
+WAN1_METRIC="100"          # lower number = higher priority (IndiHome)
+WAN2_METRIC="200"          # backup (MiFi)
 CHECK_TARGETS="1.1.1.1 8.8.8.8"
-CHECK_INTERVAL="10"        # cek setiap 10 detik
-FAIL_THRESHOLD="1"         # 1x gagal (~10 detik) -> pindah ke MiFi
-RECOVER_THRESHOLD="1"      # 1x sukses (~10 detik) -> kembali ke IndiHome
+CHECK_INTERVAL="10"        # check every 10 seconds
+FAIL_THRESHOLD="1"         # 1 failure (~10 s) -> switch to MiFi
+RECOVER_THRESHOLD="1"      # 1 success (~10 s) -> switch back to IndiHome
 
-# ---------- Akses dari sisi ONT ----------
-# Port TCP di server yang masih boleh diakses dari jaringan ONT IndiHome.
-# Biarkan "22" selama masa pindahan supaya SSH tidak terkunci.
-# Kosongkan ("") setelah semua perangkat sudah pindah ke LAN baru.
+# ---------- Access from the modem side ----------
+# TCP ports on the server still reachable from the IndiHome ONT network.
+# Keep "22" during migration so SSH is not locked out.
+# Clear ("") once all devices have moved to the new LAN.
 WAN1_ALLOW_TCP=""
 
-# ---------- Hotspot dari WiFi laptop (hanya 2.4 GHz) ----------
-HOTSPOT_ENABLE="yes"       # "yes" = hotspot aktif, "no" = mati
+# ---------- Laptop WiFi hotspot (2.4 GHz only) ----------
+HOTSPOT_ENABLE="yes"       # "yes" = hotspot on, "no" = off
 WIFI_IF="wlp3s0"
-HOTSPOT_SSID="NamaHotspotKamu"
-HOTSPOT_PASS="passwordminimal8karakter"   # minimal 8 karakter
-HOTSPOT_CHANNEL="6"        # pilih 1, 6, atau 11 (yang paling sepi)
+HOTSPOT_SSID="YourHotspotName"
+HOTSPOT_PASS="yourpassword"   # minimum 8 characters
+HOTSPOT_CHANNEL="6"        # choose 1, 6, or 11 (least congested)
 HOTSPOT_COUNTRY="ID"

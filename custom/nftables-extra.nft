@@ -1,6 +1,6 @@
-# Tambahan aturan nftables buatanmu sendiri.
-# File ini TIDAK ditimpa oleh apply.sh. Jalankan sudo ./apply.sh setelah mengedit.
+# Custom nftables rules.
+# This file is NOT overwritten by apply.sh. Run sudo ./apply.sh after editing.
 #
-# Contoh: blokir satu perangkat rumah dari internet
-# ("insert" = taruh di urutan paling atas, sebelum aturan izin)
+# Example: block a home device from internet access
+# ("insert" = place at top, before the allow rules)
 # insert rule inet router forward ip saddr 192.168.10.50 drop
