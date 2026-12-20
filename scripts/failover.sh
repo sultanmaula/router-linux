@@ -28,6 +28,15 @@ log() {
   echo "$msg" >> "$LOG_FILE"
 }
 
+tg_alert() {
+  [[ -z "${TELEGRAM_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]] && return 0
+  curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+    --data-urlencode "text=$1" \
+    -d "chat_id=${TELEGRAM_CHAT_ID}" \
+    -d "parse_mode=HTML" \
+    >/dev/null 2>&1 &
+}
+
 # Is internet reachable via a specific interface?
 wan_ok() {
   local ifc=$1 t
@@ -91,9 +100,11 @@ while true; do
       if use_wan2; then
         state="wan2"
         log "IndiHome DOWN -> switching to MiFi"
+        tg_alert "$(printf '🔴 <b>Router Failover</b>\nIndiHome <b>DOWN</b> → pindah ke MiFi\n📅 %s' "$(date '+%F %T')")"
       fi
     elif ((fails == FAIL_THRESHOLD)); then
       log "IndiHome DOWN, MiFi also has no internet"
+      tg_alert "$(printf '⚠️ <b>Router Alert</b>\nIndiHome DOWN, MiFi juga tidak ada internet\n📅 %s' "$(date '+%F %T')")"
     fi
 
   elif [[ $state == wan2 ]]; then
@@ -101,6 +112,7 @@ while true; do
       use_wan1
       state="wan1"
       log "IndiHome BACK -> returning from MiFi"
+      tg_alert "$(printf '🟢 <b>Router Failover</b>\nIndiHome <b>PULIH</b> → kembali dari MiFi\n📅 %s' "$(date '+%F %T')")"
     elif ! override_active && wan_ok "$WAN2_IF"; then
       # Route lost (e.g. MiFi unplugged and re-plugged) -> restore it
       use_wan2 && log "MiFi route restored"

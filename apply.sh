@@ -7,7 +7,7 @@ set -euo pipefail
 
 ROUTER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GEN="$ROUTER_DIR/generated"
-UNITS="router-firewall router-dnsmasq router-failover router-hotspot"
+UNITS="router-firewall router-dnsmasq router-failover router-hotspot router-shaping router-shaping-refresh"
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
@@ -24,7 +24,7 @@ LAN_SUBNET="$LAN_NET.0/24"
 info "1/7 Checking requirements"
 # ---------------------------------------------------------------------
 missing=()
-for c in nmcli nft ip ping dnsmasq; do command -v "$c" >/dev/null || missing+=("$c"); done
+for c in nmcli nft ip tc ping dnsmasq; do command -v "$c" >/dev/null || missing+=("$c"); done
 if [[ $HOTSPOT_ENABLE == yes ]]; then command -v hostapd >/dev/null || missing+=("hostapd"); fi
 ((${#missing[@]} == 0)) || die "Missing packages: ${missing[*]}  (see Step 0 in the guide)"
 systemctl is-active --quiet NetworkManager || die "NetworkManager is not active. See Step 0 in the guide."
@@ -113,8 +113,14 @@ table inet router {
     iifname { $WAN_SET } drop
   }
 
+  flowtable ft {
+    hook ingress priority 0;
+    devices = { "$LAN_BRIDGE", "$WAN1_IF", "$WAN2_IF" };
+  }
+
   chain forward {
     type filter hook forward priority filter; policy accept;
+    ip protocol { tcp, udp } flow offload @ft
     tcp flags syn tcp option maxseg size set rt mtu
     ct state established,related accept
     ct state invalid drop
@@ -223,6 +229,48 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 
+cat > "$GEN/systemd/router-shaping.service" <<EOF
+$HEADER
+[Unit]
+Description=Router: per-client bandwidth shaping (tc HTB)
+After=network.target router-firewall.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$ROUTER_DIR/scripts/shaping.sh start
+ExecStop=$ROUTER_DIR/scripts/shaping.sh stop
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > "$GEN/systemd/router-shaping-refresh.service" <<EOF
+$HEADER
+[Unit]
+Description=Router: hourly bandwidth shaping refresh
+After=router-shaping.service
+
+[Service]
+Type=oneshot
+ExecStart=$ROUTER_DIR/scripts/shaping.sh start
+EOF
+
+cat > "$GEN/systemd/router-shaping-refresh.timer" <<EOF
+$HEADER
+[Unit]
+Description=Router: refresh bandwidth limits every hour
+Requires=router-shaping.service
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
+EOF
+
 nft -c -f "$GEN/nftables.nft" || die "nftables rules are invalid (check custom/nftables-extra.nft)"
 dnsmasq --test --conf-file="$GEN/dnsmasq.conf" >/dev/null 2>&1 \
   || die "dnsmasq config is invalid (check custom/dnsmasq-extra.conf or STATIC_LEASES)"
@@ -233,6 +281,7 @@ info "3/7 Linking to system (symlinks)"
 ln -sfn "$GEN/sysctl.conf" /etc/sysctl.d/99-router.conf
 sysctl -q -p /etc/sysctl.d/99-router.conf
 for u in $UNITS; do ln -sfn "$GEN/systemd/$u.service" "/etc/systemd/system/$u.service"; done
+ln -sfn "$GEN/systemd/router-shaping-refresh.timer" /etc/systemd/system/router-shaping-refresh.timer
 systemctl daemon-reload
 
 # ---------------------------------------------------------------------
@@ -286,7 +335,7 @@ systemctl enable --quiet router-dnsmasq router-failover
 systemctl restart router-dnsmasq router-failover
 
 # ---------------------------------------------------------------------
-info "7/7 Laptop WiFi hotspot: $HOTSPOT_ENABLE"
+info "7/8 Laptop WiFi hotspot: $HOTSPOT_ENABLE"
 # ---------------------------------------------------------------------
 NM_CONF=/etc/NetworkManager/conf.d/99-router-unmanaged.conf
 if [[ $HOTSPOT_ENABLE == yes ]]; then
@@ -301,6 +350,26 @@ else
     nmcli device set "$WIFI_IF" managed yes 2>/dev/null || true
   fi
 fi
+
+# ---------------------------------------------------------------------
+info "8/8 CPU governor + Bandwidth shaping"
+# Set CPU to performance mode — prevents throttling during high-throughput routing
+for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+  echo performance > "$f" 2>/dev/null || true
+done
+# ---------------------------------------------------------------------
+SLEEP_HOOK=/lib/systemd/system-sleep/router-shaping
+cat > "$SLEEP_HOOK" << 'HOOK'
+#!/bin/bash
+# Restart bandwidth shaping after laptop resumes from suspend/hibernate.
+# tc qdisc rules are wiped when the LAN interface goes down on suspend.
+[ "$1" = "post" ] && systemctl restart router-shaping
+HOOK
+chmod +x "$SLEEP_HOOK"
+systemctl enable --quiet router-shaping
+systemctl restart router-shaping
+systemctl enable --quiet router-shaping-refresh.timer
+systemctl restart router-shaping-refresh.timer
 
 echo
 info "Done. Router status summary:"
